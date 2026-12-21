@@ -1,0 +1,10 @@
+# built on each machine, never committed
+libbaby.so
+babytest
+__pycache__/
+
+# your personal bots and game logs (put shareable bots in examples/)
+*.json
+!examples/*.json
+*_games.txt
+arena_games.txt
