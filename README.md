@@ -1,4 +1,3 @@
-[README.md](https://github.com/user-attachments/files/36625641/README.md)
 # Raise-a-bot
 
 A chess bot that starts as a baby, learns from you, and keeps sparring a little above your level.
