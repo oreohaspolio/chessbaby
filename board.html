@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Raise-a-bot</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:#312e2b;color:#f0eee9;font:16px system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:24px;justify-content:center;align-items:flex-start}
+#board{display:grid;grid-template-columns:repeat(8,1fr);width:min(92vw,560px);aspect-ratio:1;border:4px solid #262421}
+.sq{position:relative;display:flex;align-items:center;justify-content:center;font-size:min(9vw,54px);line-height:1;cursor:pointer;user-select:none}
+.l{background:#eeeed2}.d{background:#769656}
+.last{box-shadow:inset 0 0 0 100px rgba(255,235,59,.4)}
+.sel{box-shadow:inset 0 0 0 100px rgba(60,140,255,.45)}
+.hint{box-shadow:inset 0 0 0 100px rgba(0,200,120,.5)}
+.chk{background:radial-gradient(circle,#f33 0,#c00 60%,transparent 100%)}
+.dot::after,.cap::after{content:"";position:absolute;border-radius:50%}
+.dot::after{width:30%;height:30%;background:rgba(0,0,0,.25)}
+.cap::after{width:92%;height:92%;border:6px solid rgba(0,0,0,.28)}
+.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000}
+.b{color:#1b1b1b}
+#side{width:min(92vw,300px);background:#262421;border-radius:10px;padding:16px}
+h1{font-size:20px;margin:0 0 4px}
+#status{margin:12px 0;font-weight:600;min-height:3em}
+button,select{font:inherit;padding:8px 12px;margin:3px 3px 3px 0;border-radius:6px;border:0;background:#4a4742;color:inherit;cursor:pointer}
+button:hover{background:#5d5953}
+.muted{color:#b9b5ae;font-size:14px}
+#moves{margin-top:10px;max-height:120px;overflow:auto;font:13px ui-monospace,monospace;color:#b9b5ae}
+</style></head>
+<body>
+<div id="board"></div>
+<div id="side">
+  <h1 id="name">Bot</h1>
+  <div class="muted" id="profile"></div>
+  <div id="status"></div>
+  <button onclick="hintClick()">Hint</button>
+  <button onclick="resignClick()">Resign</button>
+  <div style="margin-top:8px">
+    <select id="color"><option>white</option><option>black</option><option>random</option></select>
+    <button onclick="newGame()">New game</button>
+  </div>
+  <div id="moves"></div>
+</div>
+<script>
+let S = null, sel = null, hint = null;
+const G = {K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'};
+const $ = id => document.getElementById(id);
+
+async function api(route, body) {
+  const r = await fetch('/api/' + route, body === undefined ? {} :
+    {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  S = await r.json();
+  render();
+}
+async function botTurn() { if (!S.result && S.turn !== S.you) await api('bot', {}); }
+
+function render() {
+  const flip = S.you === 'black', el = $('board');
+  const targets = sel ? S.legal.filter(m => m.startsWith(sel)).map(m => m.slice(2, 4)) : [];
+  const last = S.last ? [S.last.slice(0, 2), S.last.slice(2, 4)] : [];
+  el.innerHTML = '';
+  for (let i = 0; i < 64; i++) {
+    const r = flip ? 7 - (i >> 3) : i >> 3, c = flip ? 7 - (i & 7) : i & 7;
+    const n = 'abcdefgh'[c] + (8 - r), p = S.board[r][c], d = document.createElement('div');
+    let cls = 'sq ' + ((r + c) % 2 ? 'd' : 'l');
+    if (last.includes(n)) cls += ' last';
+    if (n === sel) cls += ' sel';
+    if (hint && (n === hint.slice(0, 2) || n === hint.slice(2, 4))) cls += ' hint';
+    if (S.check && p === (S.turn === 'white' ? 'K' : 'k')) cls += ' chk';
+    if (targets.includes(n)) cls += p ? ' cap' : ' dot';
+    if (p) { d.textContent = G[p.toUpperCase()] + '\uFE0E'; cls += p === p.toUpperCase() ? ' w' : ' b'; }
+    d.className = cls;
+    d.onclick = () => click(n, p);
+    el.appendChild(d);
+  }
+  const b = S.bot, rec = b.record;
+  $('name').textContent = b.name;
+  $('profile').textContent = `Raised by ${b.owner} · ${b.age} games · level ${b.level}/20 · sees ${b.depth} moves ahead · record vs you ${rec.wins}W ${rec.losses}L ${rec.draws}D`;
+  $('status').textContent = S.result ? `Game over: ${S.result}. ${S.note}`
+    : S.turn === S.you ? (S.check ? 'Check! Your move.' : 'Your move') : `${b.name} is thinking…`;
+  $('moves').textContent = S.moves.map((m, i) => (i % 2 ? '' : (i / 2 + 1) + '. ') + m).join(' ');
+}
+
+async function click(n, p) {
+  if (S.result || S.turn !== S.you) return;
+  if (sel) {
+    const ms = S.legal.filter(m => m.startsWith(sel + n));
+    if (ms.length) {
+      let m = ms[0];
+      if (ms.length > 1) { const x = (prompt('Promote to (q, r, b, n)?', 'q') || 'q').toLowerCase(); m = sel + n + ('qrbn'.includes(x[0]) ? x[0] : 'q'); }
+      sel = hint = null;
+      await api('move', {uci: m});
+      return botTurn();
+    }
+  }
+  const mine = p && (p === p.toUpperCase()) === (S.you === 'white');
+  sel = mine && n !== sel ? n : null;
+  render();
+}
+async function hintClick() {
+  await api('hint', {});
+  if (S.hint) { hint = S.hint; $('status').textContent = `Bot would play ${S.hint} (eval ${S.hintEval > 0 ? '+' : ''}${S.hintEval})`; render(); $('status').textContent = `Bot would play ${S.hint} (eval ${S.hintEval > 0 ? '+' : ''}${S.hintEval})`; }
+}
+async function resignClick() { if (!S.result && confirm('Resign this game?')) await api('resign', {}); }
+async function newGame() { sel = hint = null; await api('new', {color: $('color').value}); botTurn(); }
+
+api('state').then(botTurn);
+</script></body></html>
